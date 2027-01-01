@@ -1,0 +1,180 @@
+// prisma/schema.prisma
+// This file describes our database tables (models) and how they are connected.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+}
+
+// ---------- Enums: columns that only allow a fixed list of values ----------
+
+enum Role {
+  ADMIN
+  RESIDENT
+}
+
+enum ResidentType {
+  OWNER
+  TENANT
+}
+
+enum RegistrationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum MaintenanceCategory {
+  WATER
+  ELECTRICITY
+  LIFT
+  OTHER
+}
+
+enum MaintenanceStatus {
+  PENDING
+  IN_PROGRESS
+  SOLVED
+}
+
+enum NoticeCategory {
+  GENERAL
+  MEETING
+  RULES
+  EVENT
+}
+
+enum BillType {
+  RENT
+  SERVICE_CHARGE
+  UTILITY
+}
+
+enum BillStatus {
+  UNPAID
+  PAID
+}
+
+enum PaymentMethod {
+  CASH
+  BANK_TRANSFER
+  MOBILE_BANKING
+}
+
+// ---------- Models: each one becomes a table ----------
+
+model User {
+  id              Int                 @id @default(autoincrement())
+  fullName        String              @db.VarChar(100)
+  email           String              @unique @db.VarChar(150)
+  phone           String              @db.VarChar(20)
+  passwordHash    String              @db.VarChar(255)
+  role            Role                @default(RESIDENT)
+  residentType    ResidentType?
+  status          RegistrationStatus  @default(PENDING)
+  requestedFlatNo String?             @db.VarChar(20)
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+
+  ownedFlat           Flat?                @relation("FlatOwner")
+  rentedFlat          Flat?                @relation("FlatTenant")
+  maintenanceRequests MaintenanceRequest[]
+  notices             Notice[]
+  paymentsRecorded    Payment[]
+  sessions            Session[]
+}
+
+model Flat {
+  id          Int      @id @default(autoincrement())
+  flatNumber  String   @unique @db.VarChar(20)
+  floor       Int
+  sizeSqft    Int
+  monthlyRent Decimal  @db.Decimal(10, 2)
+  ownerId     Int?     @unique
+  tenantId    Int?     @unique
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  owner               User?                @relation("FlatOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  tenant              User?                @relation("FlatTenant", fields: [tenantId], references: [id], onDelete: SetNull)
+  bills               Bill[]
+  maintenanceRequests MaintenanceRequest[]
+}
+
+model MaintenanceRequest {
+  id          Int                 @id @default(autoincrement())
+  residentId  Int
+  flatId      Int?
+  category    MaintenanceCategory
+  title       String              @db.VarChar(150)
+  description String              @db.Text
+  status      MaintenanceStatus   @default(PENDING)
+  adminNote   String?             @db.Text
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+
+  resident User  @relation(fields: [residentId], references: [id], onDelete: Cascade)
+  flat     Flat? @relation(fields: [flatId], references: [id], onDelete: SetNull)
+
+  @@index([status])
+}
+
+model Notice {
+  id          Int            @id @default(autoincrement())
+  title       String         @db.VarChar(200)
+  content     String         @db.Text
+  category    NoticeCategory @default(GENERAL)
+  isPublished Boolean        @default(true)
+  authorId    Int
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  author User @relation(fields: [authorId], references: [id], onDelete: Cascade)
+}
+
+model Bill {
+  id        Int        @id @default(autoincrement())
+  flatId    Int
+  type      BillType
+  title     String     @db.VarChar(100)
+  amount    Decimal    @db.Decimal(10, 2)
+  month     Int
+  year      Int
+  dueDate   DateTime
+  status    BillStatus @default(UNPAID)
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+
+  flat    Flat     @relation(fields: [flatId], references: [id], onDelete: Restrict)
+  payment Payment?
+
+  @@unique([flatId, type, title, month, year])
+  @@index([year, month])
+}
+
+model Payment {
+  id           Int           @id @default(autoincrement())
+  billId       Int           @unique
+  amount       Decimal       @db.Decimal(10, 2)
+  method       PaymentMethod @default(CASH)
+  receiptNo    String        @unique @db.VarChar(30)
+  isSimulated  Boolean       @default(true)
+  paidAt       DateTime      @default(now())
+  recordedById Int?
+
+  bill       Bill  @relation(fields: [billId], references: [id], onDelete: Cascade)
+  recordedBy User? @relation(fields: [recordedById], references: [id], onDelete: SetNull)
+}
+
+model Session {
+  id        Int      @id @default(autoincrement())
+  token     String   @unique @db.VarChar(255)
+  userId    Int
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
